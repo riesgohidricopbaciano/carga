@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carga de Campo - Monitoreo Hidrológico Río V</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f4f8; margin: 0; padding: 20px; color: #2d3748; }
+        .card { max-width: 500px; margin: 20px auto; background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { margin-top: 0; color: #1a365d; font-size: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px; color: #4a5568; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e0; border-radius: 8px; font-size: 14px; background-color: #fff; }
+        input:read-only { background-color: #edf2f7; color: #4a5568; cursor: not-allowed; }
+        input:focus, select:focus, textarea:focus { border-color: #3182ce; outline: none; box-shadow: 0 0 0 3px rgba(49, 130, 206, 0.2); }
+        .btn-submit { width: 100%; background-color: #2b6cb0; color: white; border: none; padding: 14px; border-radius: 8px; font-weight: bold; font-size: 16px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
+        .btn-submit:hover { background-color: #2c5282; }
+        .btn-submit:disabled { background-color: #a0aec0; cursor: not-allowed; }
+        .alert { display: none; padding: 12px; margin-top: 16px; border-radius: 8px; font-size: 13px; font-weight: bold; text-align: center; }
+        .alert-success { background-color: #c6f6d5; color: #22543d; border: 1px solid #9ae6b4; }
+        .alert-error { background-color: #fed7d7; color: #742a2a; border: 1px solid #feb2b2; }
+        .badge-info { font-size: 11px; background: #e2e8f0; padding: 2px 6px; border-radius: 4px; color: #4a5568; font-weight: normal; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2><i class="fa-solid fa-droplet" style="color:#3182ce;"></i> Carga de Lectura - Río V</h2>
+    
+    <form id="hidroForm">
+        <div class="form-group">
+            <label for="puntoSelect">Seleccionar Punto de Monitoreo:</label>
+            <select id="puntoSelect" required onchange="alSeleccionarEstacion()">
+                <option value="">Cargando estaciones desde el Sheet...</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="fecha">Fecha de Medición:</label>
+            <input type="date" id="fecha" required>
+        </div>
+
+        <div class="form-group">
+            <label for="anterior">
+                Nivel Semana Anterior (m): 
+                <span class="badge-info">Cargado automáticamente</span>
+            </label>
+            <input type="number" step="0.01" id="anterior" placeholder="Seleccione un punto arriba..." readonly required>
+        </div>
+
+        <div class="form-group">
+            <label for="actual">Nivel Actual de Agua (m):</label>
+            <input type="number" step="0.01" id="actual" placeholder="Ingrese la lectura de hoy (Ej: 2.45)" required>
+        </div>
+
+        <div class="form-group">
+            <label for="operador">Operador a cargo:</label>
+            <input type="text" id="operador" placeholder="Nombre del técnico o cuadrilla" required>
+        </div>
+
+        <div class="form-group">
+            <label for="desc">Observaciones de Campo:</label>
+            <textarea id="desc" rows="2" placeholder="Estado de reglas, compuertas, etc."></textarea>
+        </div>
+
+        <button type="submit" class="btn-submit" id="btnGuardar"><i class="fa-solid fa-paper-plane"></i> Registrar Medición</button>
+    </form>
+
+    <div id="statusAlert" class="alert"></div>
+</div>
+
+<script>
+    const appsScriptUrl = 'https://script.google.com/macros/s/AKfycbwq3xgQxtuRnnMvrAx_qO9FYGMHryCjSobiTfFqoF1YKfkm0vup7epl7o5yYBUPyskmiw/exec';
+    const spreadsheetId = '18vGks6rGhxljMqkDvKExYJKXORL2E9gWMIyaPZS0euU';
+
+    document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
+
+    let estacionesData = {};
+
+    function parseNum(v) {
+        if (v === null || v === undefined || v === '') return NaN;
+        return parseFloat(v.toString().replace(',', '.').trim());
+    }
+
+    // Consulta el Sheet para traer las estaciones Y sus últimas mediciones guardadas
+    function cargarEstacionesDesdeSheet() {
+        const timestamp = new Date().getTime();
+        const csvUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv&id=${spreadsheetId}&_cb=${timestamp}`;
+
+        fetch(csvUrl)
+            .then(res => res.text())
+            .then(csvText => {
+                const lineas = csvText.split('\n');
+                const select = document.getElementById('puntoSelect');
+                select.innerHTML = '<option value="">-- Seleccione una estación --</option>';
+                
+                estacionesData = {};
+
+                for (let i = 1; i < lineas.length; i++) {
+                    const col = lineas[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
+                    if (col.length >= 3) {
+                        const nombre = (col[0] || '').replace(/"/g, '').trim();
+                        const lat = (col[1] || '').replace(/"/g, '').trim();
+                        const lng = (col[2] || '').replace(/"/g, '').trim();
+                        const alt = (col[3] || '').replace(/"/g, '').trim();
+                        const desc = (col[4] || '').replace(/"/g, '').trim();
+                        const ultimoNivel = parseNum((col[5] || '').replace(/"/g, '').trim()); // Toma Current Water Level como 'anterior' para la nueva carga
+
+                        if (nombre) {
+                            // Si el punto se repite en el Sheet (histórico), guardamos siempre el registro más reciente
+                            estacionesData[nombre] = { lat, lng, alt, desc, ultimoNivel };
+                        }
+                    }
+                }
+
+                // Poblar el menú desplegable
+                Object.keys(estacionesData).forEach(nombre => {
+                    const opt = document.createElement('option');
+                    opt.value = nombre;
+                    opt.innerText = nombre;
+                    select.appendChild(opt);
+                });
+            })
+            .catch(err => {
+                console.error("Error al cargar datos del Sheet:", err);
+                document.getElementById('puntoSelect').innerHTML = '<option value="">Error al cargar estaciones</option>';
+            });
+    }
+
+    // Ejecutar al iniciar
+    cargarEstacionesDesdeSheet();
+
+    // Autocompleta el Nivel Anterior y las Observaciones al elegir la estación
+    function alSeleccionarEstacion() {
+        const nombreSel = document.getElementById('puntoSelect').value;
+        const inputAnterior = document.getElementById('anterior');
+        const inputDesc = document.getElementById('desc');
+
+        if (nombreSel && estacionesData[nombreSel]) {
+            const data = estacionesData[nombreSel];
+            inputAnterior.value = !isNaN(data.ultimoNivel) ? data.ultimoNivel : '';
+            if (data.desc && !inputDesc.value) {
+                inputDesc.value = data.desc;
+            }
+        } else {
+            inputAnterior.value = '';
+        }
+    }
+
+    document.getElementById('hidroForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        const btn = document.getElementById('btnGuardar');
+        const alert = document.getElementById('statusAlert');
+        const nombreSel = document.getElementById('puntoSelect').value;
+        const estInfo = estacionesData[nombreSel] || { lat: '', lng: '', alt: '' };
+        
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+        alert.style.display = 'none';
+
+        const actualVal = parseFloat(document.getElementById('actual').value);
+        const anteriorVal = parseFloat(document.getElementById('anterior').value);
+        
+        let tendenciaVal = 'estable';
+        if (!isNaN(actualVal) && !isNaN(anteriorVal)) {
+            if (actualVal > anteriorVal) tendenciaVal = 'subio';
+            else if (actualVal < anteriorVal) tendenciaVal = 'bajo';
+        }
+
+        const payload = {
+            nombre: nombreSel,
+            lat: estInfo.lat,
+            lng: estInfo.lng,
+            alt: estInfo.alt,
+            desc: document.getElementById('desc').value,
+            actual: actualVal,
+            anterior: isNaN(anteriorVal) ? actualVal : anteriorVal,
+            fecha: document.getElementById('fecha').value,
+            tendencia: tendenciaVal,
+            operador: document.getElementById('operador').value
+        };
+
+        fetch(appsScriptUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        })
+        .then(() => {
+            alert.className = 'alert alert-success';
+            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición registrada correctamente en Google Sheets!';
+            alert.style.display = 'block';
+            document.getElementById('hidroForm').reset();
+            document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
+            // Volver a consultar el Sheet para actualizar el valor base para la próxima lectura
+            cargarEstacionesDesdeSheet();
+        })
+        .catch(err => {
+            alert.className = 'alert alert-error';
+            alert.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Error al enviar dato. Verifique su conexión.';
+            alert.style.display = 'block';
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Registrar Medición';
+        });
+    });
+</script>
+
+</body>
+</html>
