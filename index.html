@@ -69,7 +69,6 @@
                 Adjuntar Foto de Campo: 
                 <span class="badge-opt">Opcional</span>
             </label>
-            <!-- Permite tomar foto directamente en celulares o subir desde archivo -->
             <input type="file" id="fotoInput" accept="image/*" capture="camera">
         </div>
 
@@ -165,14 +164,44 @@
         }
     }
 
-    // Convierte el archivo adjunto a Base64 para su envío
-    function fileToBase64(file) {
-        return new Promise((resolve, reject) => {
+    // Redimensiona y comprime la foto para enviarla súper liviana a Drive
+    function procesarYComprimirImagen(file) {
+        return new Promise((resolve) => {
             if (!file) { resolve(null); return; }
+
             const reader = new FileReader();
             reader.readAsDataURL(file);
-            reader.onload = () => resolve({ base64: reader.result, name: file.name });
-            reader.onerror = error => reject(error);
+            reader.onload = (event) => {
+                const img = new Image();
+                img.src = event.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    const maxDim = 1280;
+
+                    if (width > height && width > maxDim) {
+                        height = Math.round((height * maxDim) / width);
+                        width = maxDim;
+                    } else if (height > maxDim) {
+                        width = Math.round((width * maxDim) / height);
+                        height = maxDim;
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.7); // 70% calidad JPG
+                    resolve({
+                        base64: dataUrl,
+                        name: file.name.replace(/\.[^/.]+$/, "") + ".jpg"
+                    });
+                };
+            };
+            reader.onerror = () => resolve(null);
         });
     }
 
@@ -192,9 +221,9 @@
         let photoData = null;
         if (fileInput.files.length > 0) {
             try {
-                photoData = await fileToBase64(fileInput.files[0]);
+                photoData = await procesarYComprimirImagen(fileInput.files[0]);
             } catch (err) {
-                console.error("Error procesando imagen:", err);
+                console.error("Error comprimiendo imagen:", err);
             }
         }
 
@@ -231,7 +260,7 @@
         })
         .then(() => {
             alert.className = 'alert alert-success';
-            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición registrada correctamente!';
+            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición y foto registradas correctamente!';
             alert.style.display = 'block';
             document.getElementById('hidroForm').reset();
             setFechaHoraActual();
