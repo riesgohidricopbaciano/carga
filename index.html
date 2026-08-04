@@ -11,6 +11,8 @@
         .card { max-width: 500px; margin: 20px auto; background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
         h2 { margin-top: 0; color: #1a365d; font-size: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; display: flex; align-items: center; gap: 10px; }
         .form-group { margin-bottom: 16px; }
+        .form-row { display: flex; gap: 10px; }
+        .form-row .form-group { flex: 1; }
         label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px; color: #4a5568; }
         input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e0; border-radius: 8px; font-size: 14px; background-color: #fff; }
         input:read-only { background-color: #edf2f7; color: #4a5568; cursor: not-allowed; }
@@ -37,14 +39,20 @@
             </select>
         </div>
 
-        <div class="form-group">
-            <label for="fecha">Fecha de Medición:</label>
-            <input type="date" id="fecha" required>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="fecha">Fecha:</label>
+                <input type="date" id="fecha" required>
+            </div>
+            <div class="form-group">
+                <label for="hora">Hora:</label>
+                <input type="time" id="hora" required>
+            </div>
         </div>
 
         <div class="form-group">
             <label for="anterior">
-                Nivel Semana Anterior (m): 
+                Nivel Carga Anterior (m): 
                 <span class="badge-info">Cargado automáticamente</span>
             </label>
             <input type="number" step="0.01" id="anterior" placeholder="Seleccione un punto arriba..." readonly required>
@@ -52,7 +60,7 @@
 
         <div class="form-group">
             <label for="actual">Nivel Actual de Agua (m):</label>
-            <input type="number" step="0.01" id="actual" placeholder="Ingrese la lectura de hoy (Ej: 2.45)" required>
+            <input type="number" step="0.01" id="actual" placeholder="Ingrese la lectura (Ej: 2.45)" required>
         </div>
 
         <div class="form-group">
@@ -75,7 +83,13 @@
     const appsScriptUrl = 'https://script.google.com/macros/s/AKfycbwq3xgQxtuRnnMvrAx_qO9FYGMHryCjSobiTfFqoF1YKfkm0vup7epl7o5yYBUPyskmiw/exec';
     const spreadsheetId = '18vGks6rGhxljMqkDvKExYJKXORL2E9gWMIyaPZS0euU';
 
-    document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
+    function setFechaHoraActual() {
+        const ahora = new Date();
+        document.getElementById('fecha').value = ahora.toISOString().split('T')[0];
+        document.getElementById('hora').value = ahora.toTimeString().split(' ')[0].substring(0, 5);
+    }
+    
+    setFechaHoraActual();
 
     let estacionesData = {};
 
@@ -84,7 +98,6 @@
         return parseFloat(v.toString().replace(',', '.').trim());
     }
 
-    // Consulta el Sheet para traer las estaciones Y sus últimas mediciones guardadas
     function cargarEstacionesDesdeSheet() {
         const timestamp = new Date().getTime();
         const csvUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv&id=${spreadsheetId}&_cb=${timestamp}`;
@@ -106,16 +119,14 @@
                         const lng = (col[2] || '').replace(/"/g, '').trim();
                         const alt = (col[3] || '').replace(/"/g, '').trim();
                         const desc = (col[4] || '').replace(/"/g, '').trim();
-                        const ultimoNivel = parseNum((col[5] || '').replace(/"/g, '').trim()); // Toma Current Water Level como 'anterior' para la nueva carga
+                        const ultimoNivel = parseNum((col[5] || '').replace(/"/g, '').trim());
 
                         if (nombre) {
-                            // Si el punto se repite en el Sheet (histórico), guardamos siempre el registro más reciente
                             estacionesData[nombre] = { lat, lng, alt, desc, ultimoNivel };
                         }
                     }
                 }
 
-                // Poblar el menú desplegable
                 Object.keys(estacionesData).forEach(nombre => {
                     const opt = document.createElement('option');
                     opt.value = nombre;
@@ -123,16 +134,11 @@
                     select.appendChild(opt);
                 });
             })
-            .catch(err => {
-                console.error("Error al cargar datos del Sheet:", err);
-                document.getElementById('puntoSelect').innerHTML = '<option value="">Error al cargar estaciones</option>';
-            });
+            .catch(err => console.error("Error al cargar estaciones:", err));
     }
 
-    // Ejecutar al iniciar
     cargarEstacionesDesdeSheet();
 
-    // Autocompleta el Nivel Anterior y las Observaciones al elegir la estación
     function alSeleccionarEstacion() {
         const nombreSel = document.getElementById('puntoSelect').value;
         const inputAnterior = document.getElementById('anterior');
@@ -179,6 +185,7 @@
             actual: actualVal,
             anterior: isNaN(anteriorVal) ? actualVal : anteriorVal,
             fecha: document.getElementById('fecha').value,
+            hora: document.getElementById('hora').value,
             tendencia: tendenciaVal,
             operador: document.getElementById('operador').value
         };
@@ -191,16 +198,15 @@
         })
         .then(() => {
             alert.className = 'alert alert-success';
-            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición registrada correctamente en Google Sheets!';
+            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición registrada correctamente!';
             alert.style.display = 'block';
             document.getElementById('hidroForm').reset();
-            document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
-            // Volver a consultar el Sheet para actualizar el valor base para la próxima lectura
+            setFechaHoraActual();
             cargarEstacionesDesdeSheet();
         })
         .catch(err => {
             alert.className = 'alert alert-error';
-            alert.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Error al enviar dato. Verifique su conexión.';
+            alert.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Error al enviar dato.';
             alert.style.display = 'block';
         })
         .finally(() => {
