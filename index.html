@@ -164,8 +164,8 @@
         }
     }
 
-    // Redimensiona y comprime la foto para enviarla súper liviana a Drive
-    function procesarYComprimirImagen(file) {
+    // Comprime la imagen a 800px max para asegurar envío ultra-rápido y liviano
+    function comprimirImagen(file) {
         return new Promise((resolve) => {
             if (!file) { resolve(null); return; }
 
@@ -178,7 +178,7 @@
                     const canvas = document.createElement('canvas');
                     let width = img.width;
                     let height = img.height;
-                    const maxDim = 1280;
+                    const maxDim = 800; // Tamaño optimizado para web
 
                     if (width > height && width > maxDim) {
                         height = Math.round((height * maxDim) / width);
@@ -194,10 +194,10 @@
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, width, height);
 
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.7); // 70% calidad JPG
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.6); // 60% calidad
                     resolve({
                         base64: dataUrl,
-                        name: file.name.replace(/\.[^/.]+$/, "") + ".jpg"
+                        name: "foto_" + new Date().getTime()
                     });
                 };
             };
@@ -215,13 +215,13 @@
         const fileInput = document.getElementById('fotoInput');
         
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando datos e imagen...';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Subiendo medición e imagen...';
         alert.style.display = 'none';
 
         let photoData = null;
         if (fileInput.files.length > 0) {
             try {
-                photoData = await procesarYComprimirImagen(fileInput.files[0]);
+                photoData = await comprimirImagen(fileInput.files[0]);
             } catch (err) {
                 console.error("Error comprimiendo imagen:", err);
             }
@@ -260,7 +260,7 @@
         })
         .then(() => {
             alert.className = 'alert alert-success';
-            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición y foto registradas correctamente!';
+            alert.innerHTML = '<i class="fa-solid fa-circle-check"></i> ¡Medición y foto enviadas correctamente!';
             alert.style.display = 'block';
             document.getElementById('hidroForm').reset();
             setFechaHoraActual();
